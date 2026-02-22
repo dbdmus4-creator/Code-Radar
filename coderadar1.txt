@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodeRadar - AI QR Fraud Detection</title>
+
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+body{
+    margin:0;
+    background:black;
+    color:white;
+    font-family:Arial;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    height:100vh;
+    flex-direction:column;
+}
+
+.container{
+    text-align:center;
+}
+
+h1{
+    font-size:42px;
+    margin-bottom:10px;
+}
+
+.subtitle{
+    opacity:0.7;
+    margin-bottom:30px;
+}
+
+button{
+    padding:14px 32px;
+    margin:12px;
+    border:1px solid white;
+    background:black;
+    color:white;
+    cursor:pointer;
+    border-radius:6px;
+    font-size:16px;
+    transition:0.3s;
+}
+
+button:hover{
+    background:white;
+    color:black;
+    transform:scale(1.05);
+}
+
+#reader{
+    width:320px;
+    margin:20px auto;
+}
+
+.hidden{
+    display:none;
+}
+
+.card{
+    border:1px solid white;
+    width:350px;
+    margin-top:25px;
+    padding:20px;
+}
+
+.risk-bar{
+    height:8px;
+    background:#333;
+    margin-top:15px;
+    width:100%;
+}
+
+.risk-fill{
+    height:100%;
+    background:white;
+    width:0%;
+    transition:width 0.6s;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+
+    <div id="home">
+        <h1>CodeRadar</h1>
+        <div class="subtitle">AI QR Fraud Detection</div>
+        <button onclick="startCamera()">Scan QR</button><br>
+        <button onclick="document.getElementById('fileInput').click()">Upload QR</button>
+        <input type="file" id="fileInput" accept="image/*" class="hidden">
+    </div>
+
+    <div id="scanner" class="hidden">
+        <h2>Scanning...</h2>
+        <div id="reader"></div>
+        <button onclick="stopCamera()">Cancel</button>
+    </div>
+
+    <div id="result"></div>
+
+</div>
+
+<script>
+let scanner;
+
+function startCamera(){
+    document.getElementById("home").classList.add("hidden");
+    document.getElementById("scanner").classList.remove("hidden");
+
+    scanner = new Html5Qrcode("reader");
+
+    Html5Qrcode.getCameras().then(devices => {
+        if (devices.length) {
+            scanner.start(
+                devices[0].id,
+                { fps:10, qrbox:250 },
+                decodedText => {
+                    analyzeQR(decodedText);
+                    stopCamera();
+                }
+            );
+        }
+    }).catch(err => alert("Camera error: " + err));
+}
+
+function stopCamera(){
+    if(scanner){
+        scanner.stop().then(()=>scanner.clear());
+    }
+    document.getElementById("scanner").classList.add("hidden");
+    document.getElementById("home").classList.remove("hidden");
+}
+
+document.getElementById("fileInput").addEventListener("change", function(e){
+    const file=e.target.files[0];
+    if(!file) return;
+
+    const temp=new Html5Qrcode("reader");
+    temp.scanFile(file,true)
+    .then(text=>analyzeQR(text))
+    .catch(()=>alert("No QR detected"));
+});
+
+function analyzeQR(text){
+
+    let risk = 0;
+    let upiId = "N/A";
+    let status = "";
+
+    if(!text.startsWith("upi://pay")){
+        showResult("❌ Not a UPI QR", 90, upiId, text);
+        return;
+    }
+
+    const params=new URLSearchParams(text.split("?")[1]);
+    upiId=params.get("pa");
+    const merchant=params.get("pn");
+
+    if(!upiId){
+        showResult("❌ Invalid QR", 95, "Missing", text);
+        return;
+    }
+
+    const upiRegex=/^[a-zA-Z0-9.\-_]{3,}@[a-zA-Z]{3,}$/;
+    if(!upiRegex.test(upiId)) risk+=40;
+
+    const numberCount=(upiId.match(/[0-9]/g)||[]).length;
+    if(numberCount>4) risk+=25;
+
+    if(!merchant) risk+=20;
+
+    if(!upiId.includes("@oksbi") &&
+       !upiId.includes("@upi") &&
+       !upiId.includes("@ybl") &&
+       !upiId.includes("@ibl")) risk+=15;
+
+    if(risk<=30) status="✅ Likely Valid QR";
+    else if(risk<=60) status="⚠️ Moderate Risk";
+    else status="🚨 High Fraud Risk";
+
+    showResult(status, risk, upiId, text);
+}
+
+function showResult(status, risk, upiId, raw){
+
+    document.getElementById("result").innerHTML=
+    `
+    <div class="card">
+        <h2>${status}</h2>
+        <p><b>UPI ID:</b> ${upiId}</p>
+        <p style="font-size:12px;opacity:0.6">Raw QR Data:</p>
+        <p style="font-size:12px;word-break:break-all">${raw}</p>
+
+        <div class="risk-bar">
+            <div class="risk-fill" style="width:${risk}%"></div>
+        </div>
+
+        <p>Fraud Risk Score: ${risk}%</p>
+    </div>
+    `;
+}
+</script>
+
+</body>
+</html>
